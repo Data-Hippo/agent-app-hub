@@ -4,6 +4,19 @@ A private, self-hosted home for your team's internal apps, tools, and websites o
 
 Run it on one cheap Linux server ($4 to $13/mo) or a home box. Nothing is exposed to the public internet. Everyone on your Tailscale network signs in automatically, and you can generate temporary 72-hour guest links whenever you want to share an app with someone outside your team.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/gallery-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/gallery-light.png">
+  <img alt="Agent App Hub gallery in light and dark mode" src="docs/screenshots/gallery-light.png" width="100%">
+</picture>
+
+<details>
+<summary>Split-pane app workspace with live Herdr browser terminal</summary>
+
+![Agent App Hub split-pane workspace with live Herdr terminal](docs/screenshots/workspace-herdr.png)
+
+</details>
+
 ## What you get
 
 - **Clean URLs, no login screens:** Give every app its own subdomain (`https://notes.apps.yourdomain.com`) or skip custom domains completely and use Tailscale MagicDNS (`https://mybox.tail123.ts.net/s/notes/`). Tailscale WhoIs passes each user's name and email to your app automatically.
