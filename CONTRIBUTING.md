@@ -1,25 +1,25 @@
-# Contributing to Agent App Hub
+# Contributing to agent-app-hub
 
-Thanks for helping improve Agent App Hub!
+Thank you for your interest in contributing to **Agent App Hub**.
 
-## Prerequisites
+## Development Workflow
 
-- [Bun](https://bun.sh/) 1.2+
-- Python 3.10+
-- Go 1.22+
-- Docker (optional, for `docker compose up` local preview)
-
-## Running All Tests
+1. Fork the repository and create a topic branch off `main`.
+2. Make focused, well-tested changes.
+3. Run the local verification suite before opening a pull request:
 
 ```bash
-(cd hub && bun install && bun test)
-PYTHONPATH=edge python3 -m unittest discover -s edge -p 'test_*.py'
-(cd edge/share && go test -race ./... && go vet ./...)
-bash -n install.sh uninstall.sh edge/share/install.sh
+cd hub && bun test
 ```
 
-## Guidelines
+4. Bump the package version following [Semantic Versioning](https://semver.org/) and add a matching section to `CHANGELOG.md`. Every pull request targeting `main` is validated by the `Require Version Bump` CI check.
+5. Open a pull request against `main` using the pull request template.
 
-- Keep every subsystem cleanly toggleable via feature flags in `install.sh`, `hub/`, and `edge/`.
-- Never commit secrets, personal hostnames, or cloud account IDs.
-- Add unit tests for every routing, auth, release, or share policy change.
+## Reporting Bugs and Requesting Features
+
+- For bugs or feature requests, open an issue using the GitHub issue forms.
+- For security vulnerabilities, **do not** open a public issue. Follow [SECURITY.md](./SECURITY.md) and email **contact@datahippo.ai**.
+
+## License
+
+By contributing to agent-app-hub, you agree that your contributions will be licensed under the [Apache License, Version 2.0](./LICENSE).
