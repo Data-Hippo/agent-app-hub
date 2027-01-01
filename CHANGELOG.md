@@ -4,6 +4,12 @@ All notable changes to `agent-app-hub` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2027-01-01
+
+### Changed
+- Standardized full Apache License 2.0 text (`LICENSE`) and added `NOTICE` attribution for clean SPDX detection.
+- Added `CODE_OF_CONDUCT.md`, GitHub issue forms, pull request template, and complete `hub/package.json` package metadata.
+
 ## [0.1.2] - 2027-01-01
 
 ### Changed

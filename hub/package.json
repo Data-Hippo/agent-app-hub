@@ -1,6 +1,6 @@
 {
   "name": "agent-app-hub",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,5 +13,26 @@
     "@xterm/addon-web-links": "0.11.0",
     "@xterm/xterm": "5.5.0",
     "hono": "^4.7.0"
-  }
+  },
+  "description": "Private, Tailscale-native self-hosted team apps hub with wildcard or *.ts.net URLs, Turso/MySQL, Herdr terminal, 72h Funnel previews, and Agent Skills.",
+  "license": "Apache-2.0",
+  "author": "Data Hippo <contact@datahippo.ai>",
+  "homepage": "https://agent-app-hub.datahippo.ai",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Data-Hippo/agent-app-hub.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Data-Hippo/agent-app-hub/issues"
+  },
+  "keywords": [
+    "tailscale",
+    "self-hosted",
+    "internal-tools",
+    "bun",
+    "hono",
+    "caddy",
+    "turso",
+    "agent-skills"
+  ]
 }
