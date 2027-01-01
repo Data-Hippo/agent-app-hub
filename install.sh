@@ -16,6 +16,7 @@
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
+export HOME="${HOME:-/root}"
 
 SOURCE_REPO="${AGENT_APP_HUB_SOURCE_REPO:-Data-Hippo/agent-app-hub}"
 SOURCE_REF="${AGENT_APP_HUB_SOURCE_REF:-main}"
@@ -188,16 +189,20 @@ if [[ -z "$ROUTING_MODE" ]]; then
     echo "URL Mode:"
     echo "  1) subdomain: Custom wildcard domain (e.g. apps.example.com + *.apps.example.com, Cloudflare DNS-01)"
     echo "  2) path:      Zero-domain Tailscale MagicDNS (https://<host>.<tailnet>.ts.net/s/<app>/)"
-    prompt_text "Choose routing mode (subdomain/path)" "subdomain" ROUTING_MODE
+    prompt_text "Choose routing mode (1=subdomain, 2=path)" "subdomain" ROUTING_MODE
   else
     ROUTING_MODE="subdomain"
   fi
 fi
 
-if [[ "$ROUTING_MODE" != "subdomain" && "$ROUTING_MODE" != "path" ]]; then
-  echo "Invalid routing mode: $ROUTING_MODE (expected subdomain or path)" >&2
-  exit 1
-fi
+case "${ROUTING_MODE,,}" in
+  1|subdomain) ROUTING_MODE="subdomain" ;;
+  2|path) ROUTING_MODE="path" ;;
+  *)
+    echo "Invalid routing mode: $ROUTING_MODE (expected subdomain or path)" >&2
+    exit 1
+    ;;
+esac
 
 if [[ -z "$DOMAIN" && "$ROUTING_MODE" == "subdomain" ]]; then
   prompt_text "Hub domain (e.g. apps.example.com)" "apps.example.com" DOMAIN
@@ -242,6 +247,11 @@ prompt_bool "Enable 2 GiB zstd zram swap (recommended for 1-2 GB RAM VPS)?" "tru
 
 if [[ "$ROUTING_MODE" == "subdomain" && -z "$CF_API_TOKEN" && ! -s /srv/agent-app-hub-edge/private/cloudflare-token ]]; then
   prompt_text "Cloudflare API Token (Zone:DNS:Edit for ${DOMAIN})" "" CF_API_TOKEN 1
+fi
+
+if [[ "$ROUTING_MODE" == "subdomain" && -z "$CF_API_TOKEN" && ! -s /srv/agent-app-hub-edge/private/cloudflare-token ]]; then
+  echo "ERROR: Subdomain mode requires a Cloudflare API token (--cloudflare-token or CF_API_TOKEN). For zero-domain setup without Cloudflare, use --mode path." >&2
+  exit 1
 fi
 
 if [[ "$FEATURE_SHARE" == "true" && -z "$FUNNEL_KEY" && ! -s "${CONFIG_DIR}/funnel-key" ]] && is_tty; then
@@ -429,7 +439,7 @@ if [[ ! -d "${AGENT_APP_HUB_ROOT}/repo/.git" ]]; then
     cp -a "${INSTALL_DIR}/templates" "${AGENT_APP_HUB_ROOT}/repo/templates"
     cp -a "${INSTALL_DIR}/examples/catalog/apps/." "${AGENT_APP_HUB_ROOT}/repo/apps/"
     chown -R agent-app-hub:agent-app-hub "${AGENT_APP_HUB_ROOT}/repo"
-    su - agent-app-hub -c "cd '${AGENT_APP_HUB_ROOT}/repo' && git init -b main && git add . && git -c user.name=Agent App Hub -c user.email=agent-app-hub@localhost commit -m 'Initialize Agent App Hub catalog'"
+    su - agent-app-hub -c "cd '${AGENT_APP_HUB_ROOT}/repo' && git init -b main && git add . && git -c 'user.name=Agent App Hub' -c 'user.email=agent-app-hub@localhost' commit -m 'Initialize Agent App Hub catalog'"
   fi
 fi
 

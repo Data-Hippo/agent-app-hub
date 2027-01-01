@@ -19,7 +19,7 @@ RUN mkdir -p /srv/agent-app-hub/repo/apps /srv/agent-app-hub/projects /srv/agent
     cp -a /opt/agent-app-hub/templates /srv/agent-app-hub/repo/templates && \
     cp -a /opt/agent-app-hub/examples/catalog/apps/. /srv/agent-app-hub/repo/apps/ && \
     cd /srv/agent-app-hub/repo && git init -b main && git add . && \
-    git -c user.name=Agent App Hub -c user.email=agent-app-hub@localhost commit -m "Seed local preview catalog"
+    git -c "user.name=Agent App Hub" -c "user.email=agent-app-hub@localhost" commit -m "Seed local preview catalog"
 
 ENV AGENT_APP_HUB_ROOT=/srv/agent-app-hub \
     AGENT_APP_HUB_HOST=0.0.0.0 \
@@ -28,6 +28,7 @@ ENV AGENT_APP_HUB_ROOT=/srv/agent-app-hub \
     AGENT_APP_HUB_ROUTING_MODE=path \
     AGENT_APP_HUB_SCHEME=http \
     AGENT_APP_HUB_AUTH_MODE=dev \
+    AGENT_APP_HUB_DB_BACKEND=none \
     AGENT_APP_HUB_HERDR_BIN=/bin/bash \
     AGENT_APP_HUB_FEATURE_HERDR=true \
     AGENT_APP_HUB_FEATURE_TURSO=false \

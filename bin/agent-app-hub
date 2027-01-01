@@ -450,14 +450,29 @@ Never commit credentials, data, or node_modules. Never publish a guest link with
   if (mysqlDb) console.log(`MySQL: ${mysqlDb}`);
 }
 
-async function cmdDbProvision(slug: string) {
+async function cmdDbProvision(slug: string, flags: Record<string, string | boolean>) {
   if (!SLUG_RE.test(slug) || RESERVED.has(slug)) {
     throw new Error(`Invalid or reserved slug: ${slug}`);
   }
   const env = loadHubEnv();
-  const db = await provisionTursoDb(slug, env);
+  const backend = String(flags.backend || env.AGENT_APP_HUB_DB_BACKEND || 'turso').toLowerCase();
   fs.mkdirSync(ENV_DIR, { recursive: true, mode: 0o700 });
   const envFile = path.join(ENV_DIR, `${slug}.env`);
+  if (backend === 'mysql') {
+    const mysqlHelper = path.resolve(import.meta.dir, '../edge/mysql_host.py');
+    const prov = Bun.spawnSync(['python3', mysqlHelper, '--provision', slug], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    if (prov.exitCode !== 0) {
+      throw new Error(`MySQL provisioning failed: ${new TextDecoder().decode(prov.stderr).trim()}`);
+    }
+    const envOut = new TextDecoder().decode(prov.stdout).trim();
+    fs.writeFileSync(envFile, envOut + '\n', { mode: 0o600 });
+    console.log(`Provisioned MySQL database for ${slug} (saved to ${envFile})`);
+    return;
+  }
+  const db = await provisionTursoDb(slug, env);
   fs.writeFileSync(
     envFile,
     `TURSO_DATABASE_URL=${db.url}\nTURSO_AUTH_TOKEN=${db.token}\n`,
@@ -552,7 +567,7 @@ async function main() {
   if (action === 'create' && arg1) {
     await cmdCreate(arg1, flags);
   } else if (action === 'db-provision' && arg1) {
-    await cmdDbProvision(arg1);
+    await cmdDbProvision(arg1, flags);
   } else if (action === 'list') {
     cmdList();
   } else if (action === 'archive' && arg1) {
