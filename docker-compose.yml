@@ -1,0 +1,25 @@
+# 30-second local preview of Agent App Hub (no Tailscale or cloud account needed!)
+# Run: docker compose up --build
+# Open: http://localhost:3000
+services:
+  agent-app-hub:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      AGENT_APP_HUB_BRAND_NAME: "Agent App Hub (Local Preview)"
+      AGENT_APP_HUB_DOMAIN: "localhost:3000"
+      AGENT_APP_HUB_ROUTING_MODE: "path"
+      AGENT_APP_HUB_SCHEME: "http"
+      AGENT_APP_HUB_AUTH_MODE: "dev"
+      AGENT_APP_HUB_FEATURE_HERDR: "${AGENT_APP_HUB_FEATURE_HERDR:-true}"
+      AGENT_APP_HUB_FEATURE_TURSO: "false"
+      AGENT_APP_HUB_FEATURE_SHARE: "false"
+      AGENT_APP_HUB_HERDR_BIN: "/bin/bash"
+    volumes:
+      - aah_data:/srv/agent-app-hub/data
+      - aah_projects:/srv/agent-app-hub/projects
+
+volumes:
+  aah_data:
+  aah_projects:

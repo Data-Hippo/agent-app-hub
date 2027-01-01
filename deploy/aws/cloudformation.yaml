@@ -1,0 +1,247 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Agent App Hub: 1-Click Private Tailscale Apps Hub (zero open inbound ports,
+  optional Herdr browser terminal, self-hosted Turso DBs, 72h Tailscale Funnel sharing,
+  and optional versioned S3 hot backups).
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "1. Domain & Access" }
+        Parameters:
+          - RoutingMode
+          - HubDomain
+          - BrandName
+          - AllowedUsers
+          - TailscaleAuthKey
+          - CloudflareApiToken
+          - FunnelAuthKey
+      - Label: { default: "2. Database & Plugin Feature Flags" }
+        Parameters:
+          - DatabaseBackend
+          - EnableHerdr
+          - EnableCodingAgents
+          - EnableShare
+          - EnableBackups
+          - EnableAgentApi
+          - EnableZram
+      - Label: { default: "3. Compute & Storage" }
+        Parameters:
+          - InstanceType
+          - RootVolumeSizeGB
+          - UbuntuAmiId
+
+Parameters:
+  RoutingMode:
+    Type: String
+    Default: subdomain
+    AllowedValues: [subdomain, path]
+    Description: "subdomain = custom wildcard domain via Cloudflare DNS-01; path = zero-domain *.ts.net"
+  HubDomain:
+    Type: String
+    Default: ""
+    Description: "Custom domain for subdomain mode (e.g. apps.example.com). Leave blank in path mode to auto-detect *.ts.net."
+  BrandName:
+    Type: String
+    Default: "Agent App Hub"
+    Description: "Display title in the browser header."
+  AllowedUsers:
+    Type: String
+    Default: "*"
+    Description: "'*' allows any untagged human on your tailnet, or provide comma-separated Tailscale login emails."
+  TailscaleAuthKey:
+    Type: String
+    NoEcho: true
+    Description: "Tailscale auth key to enroll this EC2 host onto your tailnet (create at login.tailscale.com/admin/settings/keys)."
+  CloudflareApiToken:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: "Cloudflare API Token (Zone:DNS:Edit) for wildcard Let's Encrypt cert. Required only for subdomain mode."
+  FunnelAuthKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: "Optional reusable ephemeral Tailscale auth key tagged with tag:agent-app-hub-share for 72h public guest links."
+
+  DatabaseBackend:
+    Type: String
+    Default: "turso"
+    AllowedValues: ["turso", "mysql", "none"]
+    Description: "Managed database plugin: turso (default, self-hosted libsql-server/sqld), mysql (MySQL 8.4 LTS), or none (lean)."
+  EnableHerdr:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: "Install multiplayer Shared Herdr browser terminal."
+  EnableCodingAgents:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: "Preinstall AI coding CLIs (claude, codex, agy) inside Herdr."
+  EnableShare:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: "Install 72-hour Tailscale Funnel ephemeral public link broker."
+  EnableBackups:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: "Provision a private versioned S3 bucket for automated 5-minute hot SQLite backups."
+  EnableAgentApi:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: "Enable bearer-authenticated /api/platform/* automation API for tagged agent nodes."
+  EnableZram:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: "Configure 2 GiB zstd zram swap (recommended for t3a.small)."
+
+  InstanceType:
+    Type: String
+    Default: t3a.small
+    AllowedValues: [t3a.micro, t3a.small, t3a.medium, t3.small, t3.medium]
+    Description: "EC2 x86_64 instance type (t3a.small = 2 vCPU / 2 GiB RAM, ~$13/mo)."
+  RootVolumeSizeGB:
+    Type: Number
+    Default: 30
+    MinValue: 20
+    MaxValue: 500
+    Description: "Encrypted gp3 EBS root volume size in GiB."
+  UbuntuAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    Description: "Latest official Ubuntu 24.04 LTS AMI (resolved automatically via SSM)."
+
+Conditions:
+  CreateBackupBucket: !Equals [!Ref EnableBackups, "true"]
+
+Resources:
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    Condition: CreateBackupBucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies: !If
+        - CreateBackupBucket
+        - - PolicyName: AgentAppHubSqlBackups
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - s3:PutObject
+                    - s3:GetObject
+                    - s3:ListBucket
+                  Resource:
+                    - !GetAtt BackupBucket.Arn
+                    - !Sub "${BackupBucket.Arn}/*"
+        - !Ref AWS::NoValue
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  # Zero inbound ports opened! All access happens exclusively over Tailscale & AWS SSM.
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Agent App Hub zero-inbound security group (Tailscale + SSM only)
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 0.0.0.0/0
+
+  AgentAppHubInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref UbuntuAmiId
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds: [!Ref SecurityGroup]
+      MetadataOptions:
+        HttpTokens: required
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: !Ref RootVolumeSizeGB
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-agent-app-hub"
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/usr/bin/env bash
+            set -euo pipefail
+            exec > >(tee /var/log/agent-app-hub-bootstrap.log) 2>&1
+
+            if ! command -v aws >/dev/null 2>&1 && [[ "${EnableBackups}" == "true" ]]; then
+              apt-get update -qq && apt-get install -y -qq curl unzip
+              curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+              unzip -qo /tmp/awscliv2.zip -d /tmp
+              /tmp/aws/install
+              rm -rf /tmp/awscliv2.zip /tmp/aws
+            fi
+
+            export AGENT_APP_HUB_NON_INTERACTIVE=1
+            export AGENT_APP_HUB_ROUTING_MODE="${RoutingMode}"
+            export AGENT_APP_HUB_DOMAIN="${HubDomain}"
+            export AGENT_APP_HUB_BRAND_NAME="${BrandName}"
+            export AGENT_APP_HUB_ALLOWED_USERS="${AllowedUsers}"
+            export TAILSCALE_AUTH_KEY="${TailscaleAuthKey}"
+            export CF_API_TOKEN="${CloudflareApiToken}"
+            export AGENT_APP_HUB_FUNNEL_KEY="${FunnelAuthKey}"
+            export AGENT_APP_HUB_DB_BACKEND="${DatabaseBackend}"
+            export AGENT_APP_HUB_FEATURE_HERDR="${EnableHerdr}"
+            export AGENT_APP_HUB_FEATURE_AGENTS="${EnableCodingAgents}"
+            export AGENT_APP_HUB_FEATURE_SHARE="${EnableShare}"
+            export AGENT_APP_HUB_FEATURE_BACKUPS="${EnableBackups}"
+            export AGENT_APP_HUB_FEATURE_AGENT_API="${EnableAgentApi}"
+            export AGENT_APP_HUB_FEATURE_ZRAM="${EnableZram}"
+            export AGENT_APP_HUB_BACKUP_S3_BUCKET="${BackupBucketName}"
+
+            curl -fsSL https://raw.githubusercontent.com/Data-Hippo/agent-app-hub/main/install.sh | bash -s -- --yes
+          - BackupBucketName: !If [CreateBackupBucket, !Ref BackupBucket, ""]
+
+Outputs:
+  InstanceId:
+    Description: EC2 Instance ID (connect via AWS SSM Session Manager; no SSH port needed)
+    Value: !Ref AgentAppHubInstance
+  BackupBucketName:
+    Condition: CreateBackupBucket
+    Description: Private versioned S3 bucket storing hot SQLite snapshots
+    Value: !Ref BackupBucket
+  NextSteps:
+    Description: Verify installation via AWS SSM Session Manager
+    Value: !Sub "aws ssm start-session --target ${AgentAppHubInstance} -- then run: sudo agent-app-hub doctor"

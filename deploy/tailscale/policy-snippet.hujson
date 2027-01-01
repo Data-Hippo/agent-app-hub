@@ -1,0 +1,46 @@
+// Merge these blocks into your Tailscale Admin -> Access Controls (ACL) policy.
+// Security model:
+//   - Only humans on your tailnet (group:agent-app-hub-users) can reach the hub on :443 and Split-DNS on :53.
+//   - Optional remote AI coding agents (tag:agent-app-hub-agent) can reach :443 (API + app previews only; Herdr blocked).
+//   - Ephemeral public guest links (tag:agent-app-hub-share) get Tailscale Funnel ONLY, with ZERO outbound grants into your tailnet.
+{
+	"groups": {
+		"group:agent-app-hub-admins": ["you@example.com"],
+		"group:agent-app-hub-users":  ["you@example.com"],
+	},
+
+	"tagOwners": {
+		"tag:agent-app-hub":       ["group:agent-app-hub-admins"],
+		"tag:agent-app-hub-share": ["group:agent-app-hub-admins"],
+		"tag:agent-app-hub-agent": ["group:agent-app-hub-admins"],
+	},
+
+	"grants": [
+		// Humans access Agent App Hub HTTPS (:443) and Split-DNS (:53)
+		{
+			"src": ["group:agent-app-hub-users"],
+			"dst": ["tag:agent-app-hub"],
+			"ip":  ["tcp:443", "tcp:53", "udp:53"],
+		},
+		// Humans can open/verify ephemeral guest links from inside the tailnet
+		{
+			"src": ["group:agent-app-hub-users"],
+			"dst": ["tag:agent-app-hub-share"],
+			"ip":  ["tcp:443"],
+		},
+		// Optional: tagged remote agent can call /api/platform/* and preview apps
+		{
+			"src": ["tag:agent-app-hub-agent"],
+			"dst": ["tag:agent-app-hub"],
+			"ip":  ["tcp:443"],
+		},
+	],
+
+	// Grant Funnel ONLY to ephemeral guest share nodes, never to the main hub host.
+	"nodeAttrs": [
+		{
+			"target": ["tag:agent-app-hub-share"],
+			"attr":   ["funnel"],
+		},
+	],
+}

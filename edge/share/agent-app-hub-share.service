@@ -1,0 +1,29 @@
+[Unit]
+Description=Agent App Hub ephemeral guest links (Tailscale Funnel)
+After=network-online.target agent-app-hub.service
+ConditionPathExists=/etc/agent-app-hub/funnel-key
+
+[Service]
+User=agent-app-hub-share
+Group=agent-app-hub-share
+EnvironmentFile=-/etc/agent-app-hub/config.env
+ExecStart=/usr/local/libexec/agent-app-hub-share
+LoadCredential=funnel-key:/etc/agent-app-hub/funnel-key
+UMask=0077
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/run/agent-app-hub-share
+InaccessiblePaths=-/run/tailscale -/srv/agent-app-hub/.env -/srv/agent-app-hub/data
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=8
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+{
+  "slug": "template",
+  "name": "MySQL Starter App",
+  "description": "Bun + Hono + independent MySQL database prototype",
+  "icon": "🐬",
+  "runtime": "bun",
+  "entry": "server.ts",
+  "mysql_db": null,
+  "idle_timeout_min": 30,
+  "autostart": false,
+  "share": {
+    "mode": "assets"
+  }
+}

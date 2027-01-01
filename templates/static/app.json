@@ -1,0 +1,12 @@
+{
+  "slug": "template",
+  "name": "Static App",
+  "description": "Zero-process static HTML/CSS/JS site",
+  "icon": "🌐",
+  "runtime": "static",
+  "entry": "public",
+  "turso_db": null,
+  "share": {
+    "mode": "assets"
+  }
+}

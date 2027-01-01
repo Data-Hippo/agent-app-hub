@@ -1,0 +1,573 @@
+#!/usr/bin/env bun
+/**
+ * agent-app-hub: Unified CLI to create, test, deploy, rollback, and diagnose Agent App Hub apps.
+ *
+ * Usage:
+ *   agent-app-hub create <slug> [--name "..."] [--description "..."] [--icon "⚡"] [--template hono-turso|static] [--no-turso]
+ *   agent-app-hub init <slug> [--from-local PATH]
+ *   agent-app-hub check <slug>
+ *   agent-app-hub deploy <slug>
+ *   agent-app-hub rollback <slug>
+ *   agent-app-hub status <slug>
+ *   agent-app-hub list
+ *   agent-app-hub db-provision <slug>
+ *   agent-app-hub archive <slug> [--delete-db]
+ *   agent-app-hub doctor
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const RESERVED = new Set([
+  'www',
+  'api',
+  'apps',
+  'herdr',
+  'admin',
+  'auth',
+  'agent',
+  'chat',
+  'dev',
+  'local',
+  'mail',
+  'share',
+  's',
+]);
+
+function loadEnvFile(filePath: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!fs.existsSync(filePath)) return out;
+  for (const line of fs.readFileSync(filePath, 'utf8').split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) continue;
+    const idx = t.indexOf('=');
+    if (idx > 0) out[t.slice(0, idx).trim()] = t.slice(idx + 1).trim().replace(/^['"]|['"]$/g, '');
+  }
+  return out;
+}
+
+const CFG_DEFAULTS = loadEnvFile(process.env.AGENT_APP_HUB_CONFIG_ENV || '/etc/agent-app-hub/config.env');
+const envOrCfg = (key: string, fallback: string) =>
+  process.env[key] || CFG_DEFAULTS[key] || fallback;
+
+const ROOT = envOrCfg('AGENT_APP_HUB_ROOT', '/srv/agent-app-hub');
+const REPO_DIR = envOrCfg('AGENT_APP_HUB_REPO', path.join(ROOT, 'repo'));
+const APPS_DIR = envOrCfg('AGENT_APP_HUB_APPS_DIR', path.join(REPO_DIR, 'apps'));
+const TEMPLATES_DIR =
+  process.env.AGENT_APP_HUB_TEMPLATES_DIR ||
+  CFG_DEFAULTS.AGENT_APP_HUB_TEMPLATES_DIR ||
+  (fs.existsSync(path.join(REPO_DIR, 'templates'))
+    ? path.join(REPO_DIR, 'templates')
+    : path.resolve(import.meta.dir, '../templates'));
+const ENV_DIR = envOrCfg('AGENT_APP_HUB_ENV_DIR', path.join(ROOT, '.env', 'apps'));
+const DATA_ROOT = envOrCfg('AGENT_APP_HUB_DATA_ROOT', path.join(ROOT, 'data'));
+const PROJECTS_DIR = envOrCfg('AGENT_APP_HUB_PROJECTS_DIR', path.join(ROOT, 'projects'));
+const BASE_DOMAIN = envOrCfg('AGENT_APP_HUB_DOMAIN', 'localhost:3000');
+const ROUTING_MODE = envOrCfg('AGENT_APP_HUB_ROUTING_MODE', 'subdomain') === 'path' ? 'path' : 'subdomain';
+const RELEASE_CLI =
+  process.env.AGENT_APP_HUB_RELEASE_CLI ||
+  CFG_DEFAULTS.AGENT_APP_HUB_RELEASE_CLI ||
+  (fs.existsSync(path.join(import.meta.dir, 'agent-app-hub-release'))
+    ? path.join(import.meta.dir, 'agent-app-hub-release')
+    : '/usr/local/bin/agent-app-hub-release');
+
+function parseFlags(argv: string[]) {
+  const positional: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const k = a.slice(2);
+      const next = argv[i + 1];
+      if (!next || next.startsWith('--')) {
+        flags[k] = true;
+      } else {
+        flags[k] = next;
+        i++;
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+  return { positional, flags };
+}
+
+function loadHubEnv(): Record<string, string> {
+  return {
+    ...CFG_DEFAULTS,
+    ...loadEnvFile(path.join(ROOT, '.env', 'hub.env')),
+    ...Object.fromEntries(
+      Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'),
+    ),
+  };
+}
+
+function mintNamespaceJwt(namespace: string, privateKeyPath: string): string {
+  const pem = fs.readFileSync(privateKeyPath, 'utf8');
+  const key = crypto.createPrivateKey(pem);
+  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({
+      id: namespace,
+      a: 'rw',
+      iat: Math.floor(Date.now() / 1000),
+    }),
+  ).toString('base64url');
+  const sig = crypto.sign(null, Buffer.from(`${header}.${payload}`), key).toString('base64url');
+  return `${header}.${payload}.${sig}`;
+}
+
+async function provisionTursoDb(
+  slug: string,
+  env: Record<string, string>,
+): Promise<{ dbName: string; url: string; token: string }> {
+  const adminUrl = (env.SQLD_ADMIN_URL || 'http://127.0.0.1:8081').replace(/\/$/, '');
+  const adminKey = env.SQLD_ADMIN_KEY || '';
+  const httpPort = env.SQLD_HTTP_PORT || '8080';
+  const jwtKeyPath = env.SQLD_JWT_PRIVATE_KEY || path.join(ROOT, '.env', 'sqld-jwt.pem');
+  if (!fs.existsSync(jwtKeyPath)) {
+    throw new Error(`Missing self-hosted Turso JWT private key at ${jwtKeyPath}`);
+  }
+
+  const prefix = (env.AGENT_APP_HUB_DB_PREFIX || 'agent-app-hub').trim();
+  const dbName = `${prefix}-${slug}`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (adminKey) {
+    headers.Authorization = `Basic ${adminKey}`;
+  }
+
+  const createRes = await fetch(`${adminUrl}/v1/namespaces/${encodeURIComponent(dbName)}/create`, {
+    method: 'POST',
+    headers,
+    body: '{}',
+  });
+  if (!createRes.ok) {
+    const errText = await createRes.text();
+    const alreadyExists = createRes.status === 409 || /already exists/i.test(errText);
+    if (!alreadyExists) {
+      throw new Error(`sqld create namespace failed (${createRes.status}): ${errText}`);
+    }
+  }
+
+  const token = mintNamespaceJwt(dbName, jwtKeyPath);
+  const url = `http://${dbName}.localhost:${httpPort}`;
+
+  return { dbName, url, token };
+}
+
+async function deleteTursoDb(dbName: string, env: Record<string, string>): Promise<void> {
+  const adminUrl = (env.SQLD_ADMIN_URL || 'http://127.0.0.1:8081').replace(/\/$/, '');
+  const adminKey = env.SQLD_ADMIN_KEY || '';
+  const headers: Record<string, string> = {};
+  if (adminKey) {
+    headers.Authorization = `Basic ${adminKey}`;
+  }
+  await fetch(`${adminUrl}/v1/namespaces/${encodeURIComponent(dbName)}`, {
+    method: 'DELETE',
+    headers,
+  });
+}
+
+function scaffoldFallback(
+  appDir: string,
+  template: string,
+  meta: { slug: string; name: string; description: string; icon: string; tursoDb: string | null },
+) {
+  fs.mkdirSync(appDir, { recursive: true });
+  if (template === 'static') {
+    fs.mkdirSync(path.join(appDir, 'public'), { recursive: true });
+    fs.writeFileSync(
+      path.join(appDir, 'app.json'),
+      JSON.stringify(
+        {
+          slug: meta.slug,
+          name: meta.name,
+          description: meta.description,
+          icon: meta.icon,
+          runtime: 'static',
+          entry: 'public',
+          turso_db: null,
+          share: { mode: 'assets' },
+        },
+        null,
+        2,
+      ) + '\n',
+    );
+    fs.writeFileSync(
+      path.join(appDir, 'public', 'index.html'),
+      `<!doctype html><html><head><meta charset="utf-8"><title>${meta.name}</title></head><body style="font-family:system-ui;background:#0b0f17;color:#e6edf7;padding:32px"><h1>${meta.icon} ${meta.name}</h1><p>${meta.description || 'Static mini-app ready to edit.'}</p></body></html>\n`,
+    );
+    return;
+  }
+
+  fs.writeFileSync(
+    path.join(appDir, 'app.json'),
+    JSON.stringify(
+      {
+        slug: meta.slug,
+        name: meta.name,
+        description: meta.description,
+        icon: meta.icon,
+        runtime: 'bun',
+        entry: 'server.ts',
+        turso_db: meta.tursoDb,
+        idle_timeout_min: 30,
+        share: { mode: 'assets' },
+      },
+      null,
+      2,
+    ) + '\n',
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'package.json'),
+    JSON.stringify(
+      {
+        name: `agent-app-hub-${meta.slug}`,
+        private: true,
+        type: 'module',
+        dependencies: {
+          hono: '^4.7.0',
+          '@libsql/client': '^0.15.0',
+        },
+      },
+      null,
+      2,
+    ) + '\n',
+  );
+  fs.writeFileSync(
+    path.join(appDir, 'server.ts'),
+    `import { Hono } from 'hono';
+import { createClient } from '@libsql/client';
+
+const db = createClient({
+  url: process.env.TURSO_DATABASE_URL || 'file:' + (process.env.APP_DATA_DIR || '.') + '/local.db',
+  authToken: process.env.TURSO_AUTH_TOKEN,
+});
+
+await db.execute(\`CREATE TABLE IF NOT EXISTS notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  author TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+)\`);
+
+const app = new Hono();
+
+app.get('/healthz', (c) => c.json({ ok: true, slug: process.env.APP_SLUG || '${meta.slug}' }));
+
+app.get('/api/notes', async (c) => {
+  const res = await db.execute('SELECT id, author, body, created_at FROM notes ORDER BY id DESC LIMIT 100');
+  return c.json({ notes: res.rows, user: c.req.header('x-agent-app-hub-user-name') || 'Guest' });
+});
+
+app.post('/api/notes', async (c) => {
+  const { body } = await c.req.json<{ body?: string }>();
+  if (!body?.trim()) return c.json({ error: 'body required' }, 400);
+  const author = c.req.header('x-agent-app-hub-user-name') || 'Guest';
+  await db.execute({ sql: 'INSERT INTO notes (author, body, created_at) VALUES (?, ?, ?)', args: [author, body.trim(), Date.now()] });
+  return c.json({ ok: true }, 201);
+});
+
+app.get('/', (c) => c.html(\`<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${meta.name}</title>
+<style>body{font-family:system-ui;background:#0b0f17;color:#e6edf7;max-width:720px;margin:40px auto;padding:0 16px}
+input{background:#131a27;color:#fff;border:1px solid #233047;border-radius:8px;padding:10px;width:75%}
+button{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer}
+li{background:#131a27;border:1px solid #233047;border-radius:8px;padding:10px;margin:8px 0;list-style:none}</style></head>
+<body>
+<h1>${meta.icon} ${meta.name}</h1>
+<p style="color:#94a3b8">${meta.description || 'Powered by Agent App Hub.'}</p>
+<form onsubmit="add(event)"><input id="txt" placeholder="Add a note..." required /> <button>Save</button></form>
+<ul id="list" style="padding:0"></ul>
+<script>
+async function load(){const r=await fetch('./api/notes');const d=await r.json();document.getElementById('list').replaceChildren(...d.notes.map(n=>{const li=document.createElement('li');const author=document.createElement('strong');author.textContent=n.author;li.append(author,': ',n.body);return li;}));}
+async function add(e){e.preventDefault();const inp=document.getElementById('txt');await fetch('./api/notes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({body:inp.value})});inp.value='';load();}
+load();
+</script></body></html>\`));
+
+const port = Number(process.env.PORT || 3000);
+const hostname = process.env.HOST || '127.0.0.1';
+console.log('${meta.slug} listening on ' + hostname + ':' + port);
+export default { port, hostname, fetch: app.fetch };
+`,
+  );
+}
+
+async function cmdCreate(slug: string, flags: Record<string, string | boolean>) {
+  if (!SLUG_RE.test(slug) || RESERVED.has(slug)) {
+    throw new Error(`Invalid or reserved slug: ${slug}`);
+  }
+  const registration = path.join(APPS_DIR, slug);
+  const project = path.join(PROJECTS_DIR, slug);
+  const appDir = path.join(project, 'source');
+  if (fs.existsSync(registration) || fs.existsSync(project)) {
+    throw new Error(`App already exists: ${slug}`);
+  }
+  const template = String(flags.template || 'hono-turso');
+  if (!['static', 'hono-turso', 'hono-mysql'].includes(template)) {
+    throw new Error('Unknown template (expected static, hono-turso, or hono-mysql)');
+  }
+  const name = String(flags.name || slug);
+  const description = String(flags.description || '');
+  const icon = String(flags.icon || (template === 'hono-mysql' ? '🐬' : '⚡'));
+  const env = loadHubEnv();
+
+  const rawBackend = String(env.AGENT_APP_HUB_DB_BACKEND || '').trim().toLowerCase();
+  const dbBackend =
+    rawBackend === 'turso' || rawBackend === 'mysql' || rawBackend === 'none'
+      ? rawBackend
+      : ['0', 'false', 'no', 'off'].includes(String(env.AGENT_APP_HUB_FEATURE_TURSO ?? 'true').toLowerCase())
+        ? 'none'
+        : 'turso';
+
+  const skipDb = Boolean(flags['no-turso'] || flags['no-db'] || template === 'static' || dbBackend === 'none');
+  let tursoDb: string | null = null;
+  let mysqlDb: string | null = null;
+  if (!skipDb) {
+    const targetEngine = template === 'hono-mysql' ? 'mysql' : dbBackend;
+    if (targetEngine === 'mysql') {
+      const mysqlHelper = path.resolve(import.meta.dir, '../edge/mysql_host.py');
+      const prov = Bun.spawnSync(['python3', mysqlHelper, '--provision', slug], {
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      if (prov.exitCode !== 0) {
+        throw new Error(`MySQL provisioning failed: ${new TextDecoder().decode(prov.stderr).trim()}`);
+      }
+      const envOut = new TextDecoder().decode(prov.stdout);
+      const dbMatch = envOut.match(/^MYSQL_DATABASE=(.+)$/m);
+      mysqlDb = dbMatch ? dbMatch[1].trim() : `aah_${slug.replaceAll('-', '_')}`;
+      fs.mkdirSync(ENV_DIR, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(ENV_DIR, `${slug}.env`), envOut.trim() + '\n', { mode: 0o600 });
+    } else {
+      const db = await provisionTursoDb(slug, env);
+      tursoDb = db.dbName;
+      fs.mkdirSync(ENV_DIR, { recursive: true, mode: 0o700 });
+      const envFile = path.join(ENV_DIR, `${slug}.env`);
+      fs.writeFileSync(
+        envFile,
+        `TURSO_DATABASE_URL=${db.url}\nTURSO_AUTH_TOKEN=${db.token}\n`,
+        { mode: 0o600 },
+      );
+    }
+  }
+
+  fs.mkdirSync(path.join(DATA_ROOT, slug), { recursive: true });
+  fs.mkdirSync(appDir, { recursive: true });
+
+  const tplDir = path.join(TEMPLATES_DIR, template);
+  if (fs.existsSync(tplDir)) {
+    fs.cpSync(tplDir, appDir, { recursive: true });
+    const mPath = path.join(appDir, 'app.json');
+    const manifest = fs.existsSync(mPath) ? JSON.parse(fs.readFileSync(mPath, 'utf8')) : {};
+    manifest.slug = slug;
+    manifest.name = name;
+    manifest.description = description;
+    manifest.icon = icon;
+    if (tursoDb) manifest.turso_db = tursoDb;
+    if (mysqlDb) manifest.mysql_db = mysqlDb;
+    fs.writeFileSync(mPath, JSON.stringify(manifest, null, 2) + '\n');
+  } else {
+    scaffoldFallback(appDir, template, { slug, name, description, icon, tursoDb });
+  }
+
+  if (fs.existsSync(path.join(appDir, 'package.json'))) {
+    const inst = Bun.spawnSync(['bun', 'install', '--no-progress'], {
+      cwd: appDir,
+      stdout: 'inherit',
+      stderr: 'inherit',
+    });
+    if (inst.exitCode !== 0) throw new Error('bun install failed');
+  }
+
+  const hooks = path.join(appDir, 'agent-app-hub');
+  fs.mkdirSync(hooks, { recursive: true });
+  const isStatic = template === 'static';
+  fs.writeFileSync(
+    path.join(hooks, 'build'),
+    '#!/bin/sh\nset -eu\n' + (isStatic ? 'true' : 'bun install --frozen-lockfile') + '\n',
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(
+    path.join(hooks, 'check'),
+    '#!/bin/sh\nset -eu\n' +
+      (isStatic ? 'test -s public/index.html' : 'bun build server.ts --target=bun >/dev/null') +
+      '\n',
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(path.join(appDir, '.gitignore'), 'node_modules/\n.env*\n*.db*\n');
+  fs.writeFileSync(
+    path.join(appDir, 'AGENTS.md'),
+    `# ${slug}
+
+Work on a task branch here. Test and commit intended changes only.
+Run \`agent-app-hub check ${slug}\`. When authorized, run \`agent-app-hub deploy ${slug}\`.
+Verify the app in the browser. Restore prior code with \`agent-app-hub rollback ${slug}\`.
+Never commit credentials, data, or node_modules. Never publish a guest link without permission.
+`,
+  );
+  for (const args of [
+    ['init', '-b', 'main'],
+    ['add', '.'],
+    [
+      '-c',
+      'user.name=Agent App Hub',
+      '-c',
+      'user.email=agent-app-hub@localhost',
+      'commit',
+      '-m',
+      'Initialize ' + slug,
+    ],
+  ]) {
+    if (Bun.spawnSync(['git', ...args], { cwd: appDir }).exitCode) {
+      throw new Error('Repository initialization failed');
+    }
+  }
+  const metadata = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8'));
+  fs.mkdirSync(registration, { recursive: true });
+  fs.writeFileSync(
+    path.join(registration, 'app.json'),
+    JSON.stringify({ ...metadata, repository: 'local' }, null, 2) + '\n',
+  );
+  const result = Bun.spawnSync([RELEASE_CLI, 'deploy', slug], {
+    cwd: appDir,
+    stdout: 'inherit',
+    stderr: 'inherit',
+  });
+  if (result.exitCode) {
+    throw new Error('Repository created. Repair and retry: agent-app-hub deploy ' + slug);
+  }
+  const scheme = process.env.AGENT_APP_HUB_SCHEME === 'http' ? 'http' : 'https';
+  const appUrl =
+    ROUTING_MODE === 'path'
+      ? `${scheme}://${BASE_DOMAIN}/s/${slug}/`
+      : `${scheme}://${slug}.${BASE_DOMAIN}/`;
+  console.log(`Created ${slug}`);
+  console.log(`Shell: ${scheme}://${BASE_DOMAIN}/app/${slug}`);
+  console.log(`App:   ${appUrl}`);
+  if (tursoDb) console.log(`Turso: ${tursoDb}`);
+  if (mysqlDb) console.log(`MySQL: ${mysqlDb}`);
+}
+
+async function cmdDbProvision(slug: string) {
+  if (!SLUG_RE.test(slug) || RESERVED.has(slug)) {
+    throw new Error(`Invalid or reserved slug: ${slug}`);
+  }
+  const env = loadHubEnv();
+  const db = await provisionTursoDb(slug, env);
+  fs.mkdirSync(ENV_DIR, { recursive: true, mode: 0o700 });
+  const envFile = path.join(ENV_DIR, `${slug}.env`);
+  fs.writeFileSync(
+    envFile,
+    `TURSO_DATABASE_URL=${db.url}\nTURSO_AUTH_TOKEN=${db.token}\n`,
+    { mode: 0o600 },
+  );
+  console.log(`Provisioned ${db.dbName} -> ${db.url} (saved to ${envFile})`);
+}
+
+async function cmdArchive(slug: string, flags: Record<string, string | boolean>) {
+  if (!SLUG_RE.test(slug)) throw new Error(`Invalid slug: ${slug}`);
+  const appDir = path.join(APPS_DIR, slug);
+  if (!fs.existsSync(appDir)) throw new Error(`App not found: ${slug}`);
+  const manifest = JSON.parse(fs.readFileSync(path.join(appDir, 'app.json'), 'utf8'));
+  const archiveDir = path.join(REPO_DIR, '.archive');
+  fs.mkdirSync(archiveDir, { recursive: true });
+  fs.renameSync(appDir, path.join(archiveDir, `${slug}-${Date.now()}`));
+  if (flags['delete-db'] && manifest.turso_db) {
+    await deleteTursoDb(manifest.turso_db, loadHubEnv());
+  }
+  console.log(`Archived ${slug}`);
+}
+
+function cmdList() {
+  if (!fs.existsSync(APPS_DIR)) return;
+  const scheme = process.env.AGENT_APP_HUB_SCHEME === 'http' ? 'http' : 'https';
+  for (const ent of fs.readdirSync(APPS_DIR, { withFileTypes: true })) {
+    if (!ent.isDirectory()) continue;
+    const mp = path.join(APPS_DIR, ent.name, 'app.json');
+    if (!fs.existsSync(mp)) continue;
+    const m = JSON.parse(fs.readFileSync(mp, 'utf8'));
+    const url =
+      ROUTING_MODE === 'path'
+        ? `${scheme}://${BASE_DOMAIN}/s/${m.slug}/`
+        : `${scheme}://${m.slug}.${BASE_DOMAIN}/`;
+    console.log(`${m.slug}\t${m.runtime}\t${m.turso_db || '-'}\t${url}`);
+  }
+}
+
+async function cmdDoctor() {
+  const env = loadHubEnv();
+  const port = env.AGENT_APP_HUB_PORT || '3000';
+  const domain = env.AGENT_APP_HUB_DOMAIN || 'localhost:3000';
+  const mode = env.AGENT_APP_HUB_ROUTING_MODE || 'subdomain';
+  const dbBackend = env.AGENT_APP_HUB_DB_BACKEND || (env.AGENT_APP_HUB_FEATURE_TURSO === 'false' ? 'none' : 'turso');
+  console.log(`Agent App Hub Doctor (domain=${domain}, mode=${mode}, db=${dbBackend})`);
+  console.log(
+    `Plugins: herdr=${env.AGENT_APP_HUB_FEATURE_HERDR ?? 'true'} agents=${env.AGENT_APP_HUB_FEATURE_AGENTS ?? 'false'} share=${env.AGENT_APP_HUB_FEATURE_SHARE ?? 'true'} backups=${env.AGENT_APP_HUB_FEATURE_BACKUPS ?? 'false'} agent-api=${env.AGENT_APP_HUB_FEATURE_AGENT_API ?? 'true'}`,
+  );
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/healthz`);
+    const body = await res.json();
+    console.log(`  [ok] hub loopback (127.0.0.1:${port}/healthz) -> ${JSON.stringify(body)}`);
+  } catch (err) {
+    console.log(`  [FAIL] hub loopback: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const units = [
+    'agent-app-hub.service',
+    'agent-app-hub-identity.service',
+    'agent-app-hub-caddy.service',
+    ...(mode === 'subdomain' ? ['agent-app-hub-coredns.service'] : []),
+    ...(dbBackend === 'turso' ? ['agent-app-hub-sqld.service'] : []),
+    ...(dbBackend === 'mysql' ? ['agent-app-hub-mysql.service'] : []),
+    ...(env.AGENT_APP_HUB_FEATURE_SHARE !== 'false' ? ['agent-app-hub-share.service'] : []),
+  ];
+  if (Bun.which('systemctl')) {
+    for (const u of units) {
+      const proc = Bun.spawnSync(['systemctl', 'is-active', u], { stdout: 'pipe', stderr: 'pipe' });
+      const state = new TextDecoder().decode(proc.stdout).trim() || 'inactive';
+      console.log(`  [${state === 'active' ? 'ok' : 'warn'}] ${u}: ${state}`);
+    }
+  }
+  if (Bun.which('tailscale')) {
+    const ip = Bun.spawnSync(['tailscale', 'ip', '-4'], { stdout: 'pipe', stderr: 'pipe' });
+    const ipText = new TextDecoder().decode(ip.stdout).trim();
+    console.log(`  [${ip.exitCode === 0 ? 'ok' : 'warn'}] tailscale IPv4: ${ipText || 'not connected'}`);
+  }
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const [cmd] = argv;
+  if (['init', 'check', 'deploy', 'rollback', 'status', 'patch'].includes(cmd || '')) {
+    const proc = Bun.spawnSync([RELEASE_CLI, ...argv], {
+      stdout: 'inherit',
+      stderr: 'inherit',
+      stdin: 'inherit',
+    });
+    process.exit(proc.exitCode ?? 1);
+  }
+  const { positional, flags } = parseFlags(argv);
+  const [action, arg1] = positional;
+  if (action === 'create' && arg1) {
+    await cmdCreate(arg1, flags);
+  } else if (action === 'db-provision' && arg1) {
+    await cmdDbProvision(arg1);
+  } else if (action === 'list') {
+    cmdList();
+  } else if (action === 'archive' && arg1) {
+    await cmdArchive(arg1, flags);
+  } else if (action === 'doctor') {
+    await cmdDoctor();
+  } else {
+    console.error(
+      'Usage: agent-app-hub <create|init|check|deploy|rollback|status|list|db-provision|archive|doctor> [slug] [flags]',
+    );
+    process.exit(1);
+  }
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});

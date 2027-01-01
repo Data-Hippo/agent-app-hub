@@ -1,0 +1,9 @@
+{
+  "name": "agent-app-hub-mysql-app-template",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "hono": "^4.7.0",
+    "mysql2": "^3.12.0"
+  }
+}

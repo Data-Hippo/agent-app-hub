@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Welcome to Agent App Hub</title>
+  <style>
+    :root { --bg:#0b0f17; --card:#131a27; --border:#233047; --text:#e6edf7; --muted:#94a3b8; --accent:#38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+    main { max-width: 780px; margin: 48px auto; padding: 0 20px; }
+    h1 { font-size: 32px; margin-bottom: 8px; }
+    .sub { color: var(--muted); margin-top: 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 28px 0; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h2 { margin: 0 0 6px; font-size: 16px; }
+    .card p { margin: 0; color: var(--muted); font-size: 14px; }
+    pre { background: #05080f; border: 1px solid var(--border); border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 13px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>🚀 Welcome to Agent App Hub</h1>
+    <p class="sub">Your private, Tailscale-native home for team mini-apps, prototypes, dashboards, and ephemeral guest previews.</p>
+
+    <div class="grid">
+      <div class="card">
+        <h2>⚡ + New App</h2>
+        <p>Click <strong>+ New App</strong> in the gallery to scaffold a Bun + Hono + Turso or static app with its own Git repo.</p>
+      </div>
+      <div class="card">
+        <h2>🖥️ Live Herdr</h2>
+        <p>Toggle <strong>Herdr</strong> in the top bar (<code>Cmd/Ctrl + \</code>) to open a multiplayer browser terminal next to your app.</p>
+      </div>
+      <div class="card">
+        <h2>🔗 Share · 72h</h2>
+        <p>Generate a read-only public preview URL on an ephemeral Tailscale Funnel node, revocable in one click.</p>
+      </div>
+    </div>
+
+    <h3>Atomic Release Workflow</h3>
+    <pre><code>agent-app-hub create my-app --name "My App" --template hono-turso
+agent-app-hub check my-app
+agent-app-hub deploy my-app
+agent-app-hub rollback my-app</code></pre>
+  </main>
+</body>
+</html>

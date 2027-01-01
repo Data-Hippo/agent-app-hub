@@ -1,0 +1,12 @@
+{
+  "slug": "welcome",
+  "name": "Welcome to Agent App Hub",
+  "description": "Quickstart guide and health overview for your private apps hub",
+  "icon": "🚀",
+  "runtime": "static",
+  "entry": "public",
+  "turso_db": null,
+  "share": {
+    "mode": "all-read"
+  }
+}

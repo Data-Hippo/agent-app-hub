@@ -1,0 +1,26 @@
+#cloud-config
+# Generic cloud-init user-data for Hetzner Cloud, DigitalOcean, Vultr, Linode, Proxmox, or Multipass.
+# Paste into your VPS provider's "User Data / Cloud-Init" field and replace the placeholders below.
+
+package_update: true
+runcmd:
+  - |
+    export AGENT_APP_HUB_NON_INTERACTIVE=1
+    export AGENT_APP_HUB_ROUTING_MODE="subdomain"          # "subdomain" or "path" (*.ts.net)
+    export AGENT_APP_HUB_DOMAIN="apps.example.com"         # Leave empty for auto-detected *.ts.net in path mode
+    export AGENT_APP_HUB_BRAND_NAME="Agent App Hub"
+    export AGENT_APP_HUB_ALLOWED_USERS="*"                 # "*" = all tailnet humans, or "alice@example.com,bob@example.com"
+    export TAILSCALE_AUTH_KEY="tskey-auth-REPLACE_ME"
+    export CF_API_TOKEN="REPLACE_IF_SUBDOMAIN_MODE"
+    export AGENT_APP_HUB_FUNNEL_KEY=""                     # Optional tag:agent-app-hub-share ephemeral key
+
+    # Database & optional plugins (set --lean on install.sh for minimal core)
+    export AGENT_APP_HUB_DB_BACKEND="turso"                # "turso" (default) | "mysql" | "none"
+    export AGENT_APP_HUB_FEATURE_HERDR="true"
+    export AGENT_APP_HUB_FEATURE_AGENTS="false"
+    export AGENT_APP_HUB_FEATURE_SHARE="true"
+    export AGENT_APP_HUB_FEATURE_BACKUPS="false"
+    export AGENT_APP_HUB_FEATURE_AGENT_API="true"
+    export AGENT_APP_HUB_FEATURE_ZRAM="true"
+
+    curl -fsSL https://raw.githubusercontent.com/Data-Hippo/agent-app-hub/main/install.sh | bash -s -- --yes

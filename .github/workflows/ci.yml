@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  hub:
+    name: Hub & Atomic Release Tests (Bun)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: chmod +x bin/agent-app-hub bin/agent-app-hub-release
+      - run: cd hub && bun install && bun test
+
+  edge-python:
+    name: Edge Auth, Caddy & Turso Tests (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: PYTHONPATH=edge python3 -m unittest discover -s edge -p 'test_*.py' -v
+
+  edge-share-go:
+    name: Ephemeral Funnel Share Broker (Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: cd edge/share && go test -race -v ./... && go vet ./...
+
+  scripts-and-templates:
+    name: Shell Scripts & Cloud Templates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n install.sh uninstall.sh edge/share/install.sh
+      - run: python3 -c "import yaml, pathlib; yaml.safe_load(pathlib.Path('deploy/cloud-init/user-data.yaml').read_text()); print('cloud-init YAML valid')"

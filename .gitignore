@@ -1,0 +1,17 @@
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.env
+.env.local
+*.db
+*.db-wal
+*.db-shm
+dist/
+coverage/
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+edge/share/agent-app-hub-share

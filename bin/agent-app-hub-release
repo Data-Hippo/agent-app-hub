@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Install, check, and atomically release one Agent App Hub app checkout."""
+
+import argparse
+import base64
+import fcntl
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+def load_config_defaults():
+    cfg_path = Path(os.environ.get("AGENT_APP_HUB_CONFIG_ENV", "/etc/agent-app-hub/config.env"))
+    if not cfg_path.is_file():
+        return
+    try:
+        for raw in cfg_path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip("'\"")
+            if k and k not in os.environ:
+                os.environ[k] = v
+    except OSError:
+        pass
+
+
+load_config_defaults()
+root = Path(os.environ.get("AGENT_APP_HUB_ROOT", "/srv/agent-app-hub"))
+registry = Path(os.environ.get("AGENT_APP_HUB_APPS_DIR", root / "repo/apps"))
+projects = Path(os.environ.get("AGENT_APP_HUB_PROJECTS_DIR", root / "projects"))
+
+
+def git(directory, *args):
+    return subprocess.check_output(["git", "-C", directory, *args], text=True).strip()
+
+
+def switch(link, destination):
+    if destination is None:
+        link.unlink(missing_ok=True)
+        return
+    tmp = link.with_suffix(".next")
+    tmp.unlink(missing_ok=True)
+    tmp.symlink_to(destination)
+    tmp.replace(link)
+
+
+def probe(slug):
+    domain = os.environ.get("AGENT_APP_HUB_DOMAIN", "localhost")
+    routing_mode = os.environ.get("AGENT_APP_HUB_ROUTING_MODE", "subdomain")
+    port = int(os.environ.get("AGENT_APP_HUB_PORT", 3000))
+
+    def request(method, host, req_path):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=25)
+        try:
+            c.request(method, req_path, headers={"Host": host})
+            code = c.getresponse().status
+            if not 200 <= code < 300:
+                raise RuntimeError(f"{host}{req_path} returned {code}")
+        finally:
+            c.close()
+
+    request("POST", domain, f"/api/platform/apps/{slug}/restart")
+    if routing_mode == "path":
+        request("GET", domain, f"/s/{slug}/")
+    else:
+        request("GET", f"{slug}.{domain}", "/")
+
+
+def build(manifest, source, project):
+    if git(source, "status", "--porcelain"):
+        sys.exit("Commit or set aside changes before deploying.")
+    revision = git(source, "rev-parse", "HEAD")
+    releases = project / "releases"
+    releases.mkdir(exist_ok=True)
+    release = Path(tempfile.mkdtemp(dir=releases, prefix=revision + "-"))
+    slug = manifest["slug"]
+    data = Path(os.environ.get("AGENT_APP_HUB_DATA_ROOT", root / "data")) / slug
+    data.mkdir(exist_ok=True, parents=True)
+    env = dict(
+        PATH=os.environ["PATH"],
+        HOME=str(Path.home()),
+        APP_SLUG=slug,
+        APP_DATA_DIR=str(data),
+    )
+    try:
+        with tempfile.TemporaryFile() as archive:
+            subprocess.run(["git", "-C", source, "archive", revision], stdout=archive, check=True)
+            archive.seek(0)
+            subprocess.run(["tar", "-xf", "-"], stdin=archive, cwd=release, check=True)
+        for hook in ("build", "check"):
+            # Support agent-app-hub/, hippohub/, and internal-apps/ hook directories
+            hook_path = None
+            for folder in ("agent-app-hub", "hippohub", "internal-apps"):
+                candidate = release / folder / hook
+                if candidate.is_file():
+                    hook_path = f"./{folder}/{hook}"
+                    break
+            if hook_path is None:
+                raise RuntimeError(f"Missing executable hook: agent-app-hub/{hook}")
+            subprocess.run([hook_path], env=env, cwd=release, check=True, timeout=600)
+        if not (release / manifest["entry"]).exists():
+            raise RuntimeError("Release entry missing")
+        return release
+    except BaseException:
+        shutil.rmtree(release)
+        raise
+
+
+def agent_patch(project, source, old):
+    """Never edit a human working copy or a serving release."""
+    if not old:
+        sys.exit("Deploy the first revision before applying patches")
+    base = old.name.split("-")[0]
+    request = json.load(sys.stdin)
+    folder = project / "agent"
+    if not folder.exists():
+        git(source, "worktree", "add", "-b", "agent-app-hub-agent", folder, base)
+    if git(folder, "status", "--porcelain"):
+        sys.exit("Preserve pending agent edits")
+    stamp = project / ".patch-base"
+    if stamp.exists():
+        if stamp.read_text() != base:
+            sys.exit("Live version changed while staging patches")
+    else:
+        git(folder, "merge", "--ff-only", base)
+        if git(folder, "rev-parse", "HEAD") != base:
+            sys.exit("Divergent agent branch")
+    changes = []
+    for row in request["files"]:
+        rel = Path(row["path"])
+        if (
+            not rel.parts
+            or rel.is_absolute()
+            or any(
+                part in ("..", ".git", "node_modules") or part.startswith(".env")
+                for part in rel.parts
+            )
+        ):
+            sys.exit("Invalid path")
+        target = folder / rel
+        if target.resolve() != target.absolute() or target.is_dir():
+            sys.exit("Invalid target")
+        changes.append(
+            (
+                target,
+                None
+                if row.get("delete")
+                else base64.b64decode(row["contentBase64"], validate=True),
+            )
+        )
+    stamp.write_text(base)
+    for target, content in changes:
+        if content is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+    git(folder, "add", "-A")
+    if git(folder, "status", "--porcelain"):
+        git(
+            folder,
+            "-c",
+            "user.name=Agent App Hub Agent",
+            "-c",
+            "user.email=agent@localhost",
+            "commit",
+            "-m",
+            "Update app from authenticated agent request",
+        )
+    print(git(folder, "rev-parse", "HEAD"), flush=True)
+    return folder, request.get("restart") is True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "action", choices=["patch", "init", "check", "deploy", "rollback", "status"]
+    )
+    parser.add_argument("slug")
+    parser.add_argument(
+        "--from-local", type=Path, help="Seed init from a local Git checkout or bundle"
+    )
+    args = parser.parse_args()
+    slug = args.slug
+    if not re.fullmatch("[a-z0-9][a-z0-9-]{0,39}", slug):
+        parser.error("Invalid slug")
+    manifest = json.loads((registry / slug / "app.json").read_text())
+    if manifest["slug"] != slug or not manifest.get("repository"):
+        parser.error("App needs a matching repository manifest")
+    project = projects / slug
+    project.mkdir(exist_ok=True, parents=True)
+    source = project / "source"
+    current, previous = project / "current", project / "previous"
+    with (project / ".release.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        old = current.resolve(strict=True) if current.is_symlink() else None
+        if args.action == "init":
+            remote = manifest["repository"]
+            if args.from_local:
+                remote = str(args.from_local.resolve(strict=True))
+            elif not re.fullmatch(r"https://[\w.-]+/[\w.-]+/[\w.-]+\.git", remote):
+                parser.error("Use --from-local for local-only apps")
+            subprocess.run(["git", "clone", "--no-local", "--", remote, source], check=True)
+            print(source)
+            return
+        if args.action == "status":
+            print(slug, "active", old.name if old else "none", "checkout", source)
+            return
+        if args.action in ("rollback", "deploy", "check"):
+            cwd = Path.cwd().resolve()
+            in_repo = subprocess.run(
+                ["git", "rev-parse", "--show-toplevel"], text=True, capture_output=True
+            )
+            if in_repo.returncode == 0:
+                checkout = Path(in_repo.stdout.strip()).resolve()
+                common = git(checkout, "rev-parse", "--git-common-dir")
+                if (checkout / common).resolve() != (source / ".git").resolve():
+                    parser.error("Run in the selected app checkout")
+                source = checkout
+            elif cwd.is_relative_to(projects.resolve()):
+                parser.error("Run in the selected app checkout")
+        if args.action == "rollback":
+            target = previous.resolve(strict=True)
+            if target.parent != (project / "releases").resolve() or not target.is_dir():
+                raise RuntimeError("Invalid rollback target")
+        else:
+            if (
+                not (source / ".git").exists()
+                or Path(git(source, "rev-parse", "--show-toplevel")).resolve() != source.resolve()
+            ):
+                parser.error("Initialize the independent checkout first")
+            if args.action == "patch":
+                source, activate = agent_patch(project, source, old)
+                if not activate:
+                    return
+            target = build(manifest, source, project)
+            if args.action == "deploy" and old:
+                live = old.name.split("-")[0]
+                candidate = target.name.split("-")[0]
+                if subprocess.run(
+                    ["git", "-C", source, "merge-base", "--is-ancestor", live, candidate]
+                ).returncode:
+                    shutil.rmtree(target)
+                    parser.error(
+                        "Merge the running revision " + live + " before deployment, or use rollback"
+                    )
+            if args.action == "check":
+                shutil.rmtree(target)
+                return
+        switch(current, target)
+        try:
+            probe(slug)
+        except BaseException:
+            switch(current, old)
+            if old:
+                probe(slug)
+            else:
+                port = int(os.environ.get("AGENT_APP_HUB_PORT", 3000))
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=25)
+                c.request("POST", f"/api/platform/apps/{slug}/stop")
+                c.getresponse().read()
+                c.close()
+            raise
+        switch(previous, old)
+        if args.action == "patch":
+            (project / ".patch-base").unlink(missing_ok=True)
+        # Prune superseded release directories so disk cannot fill up over time,
+        # while always preserving current and previous targets for instant rollback.
+        if args.action in ("deploy", "patch"):
+            keep = set()
+            for link in (current, previous):
+                if link.is_symlink():
+                    try:
+                        keep.add(link.resolve(strict=True))
+                    except OSError:
+                        pass
+            releases_dir = project / "releases"
+            if releases_dir.is_dir():
+                for rel in releases_dir.iterdir():
+                    if rel.is_dir() and rel.resolve() not in keep:
+                        shutil.rmtree(rel, ignore_errors=True)
+        print(slug, "active", target.name)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,14 @@
+{
+  "slug": "template",
+  "name": "Starter App",
+  "description": "Bun + Hono + independent Turso database prototype",
+  "icon": "⚡",
+  "runtime": "bun",
+  "entry": "server.ts",
+  "turso_db": null,
+  "idle_timeout_min": 30,
+  "autostart": false,
+  "share": {
+    "mode": "assets"
+  }
+}
