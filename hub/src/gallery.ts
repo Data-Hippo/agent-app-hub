@@ -1,4 +1,5 @@
 import { shareButton, sharing } from './share';
+import { THEME_HEAD, THEME_TOGGLE_BUTTON, THEME_TOGGLE_SCRIPT } from './theme';
 import type { AppManifest } from './registry';
 import type { AppStatusView } from './supervisor';
 
@@ -57,16 +58,20 @@ export function renderGallery(opts: {
 }): string {
   const brand = esc(opts.brandName);
   const herdrHref = herdrEntryUrl(opts.baseDomain, opts.routingMode, opts.scheme);
+  const runningCount = opts.apps.filter(
+    (a) => a.status.state === 'running' || a.status.state === 'static',
+  ).length;
+
   const cards = opts.apps
     .map(({ manifest, status }) => {
-      const badgeColor =
+      const stateClass =
         status.state === 'running' || status.state === 'static'
-          ? '#22c55e'
+          ? 'pill-good'
           : status.state === 'starting'
-            ? '#eab308'
+            ? 'pill-warn'
             : status.state === 'error'
-              ? '#ef4444'
-              : '#64748b';
+              ? 'pill-bad'
+              : 'pill-idle';
       const standaloneUrl = appStandaloneUrl(
         manifest.slug,
         opts.baseDomain,
@@ -81,13 +86,13 @@ export function renderGallery(opts: {
       <article class="card" data-search="${esc((manifest.name + ' ' + manifest.slug + ' ' + manifest.description).toLowerCase())}">
         <div class="card-top">
           <div class="card-title">
-            <span class="icon">${esc(manifest.icon)}</span>
+            <span class="icon-tile">${esc(manifest.icon)}</span>
             <div>
               <h2>${esc(manifest.name)}</h2>
               <div class="slug">${esc(displayHost)}</div>
             </div>
           </div>
-          <span class="pill" style="--dot:${badgeColor}">${esc(status.state)}</span>
+          <span class="pill ${stateClass}">${esc(status.state)}</span>
         </div>
         <p class="desc">${esc(manifest.description || 'Mini-app workspace')}</p>
         <div class="meta">
@@ -121,59 +126,218 @@ export function renderGallery(opts: {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${brand}</title>
+${THEME_HEAD}
 <style>
-  :root { --bg:#0b0f17; --card:#131a27; --border:#233047; --text:#e6edf7; --muted:#94a3b8; --accent:#38bdf8; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 24px; border-bottom:1px solid var(--border); background:#0f1520; position:sticky; top:0; z-index:10; }
-  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:18px; }
-  .header-right { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-  .user { font-size:13px; color:var(--muted); padding:6px 10px; border:1px solid var(--border); border-radius:999px; }
-  main { max-width:1180px; margin:0 auto; padding:24px; }
-  .toolbar { display:flex; gap:12px; margin-bottom:20px; align-items:center; }
-  input[type=search], input[type=text], select { background:#0f1520; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 12px; font-size:14px; }
-  input[type=search] { flex:1; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr)); gap:16px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px; }
-  .card-top { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
-  .card-title { display:flex; gap:10px; align-items:center; min-width:0; }
-  .card-title > div { min-width:0; }
-  .icon { font-size:26px; line-height:1; }
-  h2 { margin:0; font-size:16px; overflow-wrap:anywhere; }
-  .slug { font-size:12px; color:var(--muted); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap:anywhere; }
-  .pill { font-size:11px; text-transform:uppercase; letter-spacing:.04em; padding:3px 8px; border-radius:999px; background:#0b1220; border:1px solid var(--border); display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
-  .pill::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--dot); }
-  .desc { margin:0; font-size:13.5px; color:#cbd5e1; min-height:36px; }
-  .meta { display:flex; gap:6px; flex-wrap:wrap; }
-  .tag { font-size:11px; color:var(--muted); background:#0b1220; border:1px solid var(--border); padding:2px 7px; border-radius:6px; font-family:ui-monospace, monospace; }
-  .tag.db { color:#7dd3fc; border-color:#1e3a5f; }
-  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:auto; }
-  .btn { text-decoration:none; color:var(--text); background:#1e293b; border:1px solid var(--border); border-radius:8px; padding:7px 11px; font-size:13px; cursor:pointer; display:inline-flex; align-items:center; gap:5px; }
-  .btn:hover { border-color:#475569; }
-  .btn.primary { background:#0284c7; border-color:#0284c7; font-weight:600; }
-  .btn.primary:hover { background:#0369a1; }
-  .btn.ghost { background:transparent; }
-  dialog { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:12px; padding:20px; width:min(520px, 92vw); }
-  dialog::backdrop { background:rgba(0,0,0,.65); }
-  .field { display:flex; flex-direction:column; gap:5px; margin-bottom:12px; }
-  .field label { font-size:12px; color:var(--muted); }
-  pre.logs { background:#05080f; border:1px solid var(--border); border-radius:8px; padding:12px; max-height:60vh; overflow:auto; font-size:12px; white-space:pre-wrap; }
-  @media(max-width:650px){header{flex-wrap:wrap;position:static;padding:12px}main{padding:12px}.user{display:none}.card{padding:12px}}
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 13px 24px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-bar);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 650;
+    font-size: 16px;
+    letter-spacing: -0.015em;
+  }
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+  .brand-sub {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--faint);
+    font-family: var(--font-mono);
+    padding-left: 8px;
+    border-left: 1px solid var(--line-strong);
+  }
+  .header-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .user {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--muted);
+    padding: 5px 11px;
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 48px; }
+  .toolbar {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 22px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .search-wrap {
+    flex: 1;
+    min-width: 240px;
+    position: relative;
+  }
+  .search-wrap svg {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--faint);
+    pointer-events: none;
+  }
+  input[type=search], input[type=text], select {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+    padding: 9px 12px;
+    font-size: 13.5px;
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  input[type=search] { width: 100%; padding-left: 36px; }
+  input:focus, select:focus { outline: none; border-color: var(--lead); box-shadow: var(--ring); }
+  .summary {
+    font-size: 12.5px;
+    color: var(--faint);
+    font-family: var(--font-mono);
+    white-space: nowrap;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 348px), 1fr)); gap: 16px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    box-shadow: var(--shadow-card);
+    transition: border-color 160ms var(--ease), transform 160ms var(--ease);
+  }
+  .card:hover { border-color: var(--edge); }
+  .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .card-title { display: flex; gap: 11px; align-items: center; min-width: 0; }
+  .card-title > div { min-width: 0; }
+  .icon-tile {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+  }
+  h2 { margin: 0; font-size: 15.5px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; color: var(--ink); }
+  .slug { font-size: 12px; color: var(--faint); font-family: var(--font-mono); overflow-wrap: anywhere; margin-top: 2px; }
+  .pill {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    padding: 3px 9px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    border: 1px solid transparent;
+  }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pill-good { color: var(--good); background: var(--good-bg); }
+  .pill-warn { color: var(--warn); background: var(--warn-bg); }
+  .pill-bad { color: var(--bad); background: var(--bad-bg); }
+  .pill-idle { color: var(--faint); background: var(--surface-soft); border-color: var(--line); }
+  .desc { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--body); min-height: 38px; }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tag {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+  }
+  .tag.db { color: var(--lead); border-color: var(--edge); }
+  .actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+  dialog {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-float);
+    padding: 22px;
+    width: min(520px, 92vw);
+  }
+  dialog::backdrop { background: rgba(20, 22, 38, .48); backdrop-filter: blur(4px); }
+  dialog h3 { margin: 0 0 14px; font-size: 16px; letter-spacing: -0.01em; }
+  .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 13px; }
+  .field label { font-size: 12px; font-weight: 500; color: var(--muted); }
+  pre.logs {
+    background: var(--surface-code);
+    color: var(--body);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    padding: 12px;
+    max-height: 60vh;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+  }
+  @media(max-width:650px){
+    header{flex-wrap:wrap;position:static;padding:12px 14px}
+    .brand-sub,.user{display:none}
+    main{padding:16px 14px}
+    .card{padding:14px}
+  }
 </style>
 </head>
-<body>
+<body class="paper-grid">
 <header>
-  <div class="brand">🚀 ${brand}</div>
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">AH</span>
+    <span>${brand}</span>
+    <span class="brand-sub">${esc(opts.baseDomain)}</span>
+  </div>
   <div class="header-right">
     ${opts.features.herdr ? `<a class="btn" href="${esc(herdrHref)}" target="_blank" rel="noopener">Shared Herdr ↗</a>` : ''}
     <button class="btn ghost" onclick="copyAgentPrompt()" title="Copy starter instructions for Claude Code, Antigravity, or Codex">Agent Brief</button>
     <button class="btn primary" onclick="document.getElementById('new-modal').showModal()">+ New App</button>
+    ${THEME_TOGGLE_BUTTON}
     <span class="user" title="${esc(opts.userEmail)}">${esc(opts.userName)}</span>
   </div>
 </header>
 <main>
   <div class="toolbar">
-    <input id="q" type="search" placeholder="Filter applications by name, slug, or description..." oninput="filterCards()" />
+    <div class="search-wrap">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="q" type="search" placeholder="Filter applications by name, slug, or description..." oninput="filterCards()" />
+    </div>
+    <span class="summary">${opts.apps.length} app${opts.apps.length === 1 ? '' : 's'} · ${runningCount} live</span>
   </div>
   <section class="grid" id="grid">
     ${cards || '<p style="color:var(--muted)">No applications yet. Click <strong>+ New App</strong> to scaffold one.</p>'}
@@ -181,7 +345,7 @@ export function renderGallery(opts: {
 </main>
 
 <dialog id="new-modal">
-  <h3 style="margin-top:0">New app</h3>
+  <h3>New app</h3>
   <form id="new-form" onsubmit="createApp(event)">
     <div class="field"><label>Slug (lowercase letters, digits, hyphens)</label><input name="slug" type="text" required pattern="[a-z0-9][a-z0-9-]{0,39}" placeholder="my-prototype" /></div>
     <div class="field"><label>Display Name</label><input name="name" type="text" required placeholder="My Prototype" /></div>
@@ -193,7 +357,7 @@ export function renderGallery(opts: {
         <option value="static">Static HTML/JS (0 processes)</option>
       </select>
     </div>
-    <div id="new-err" style="color:#f87171;font-size:13px;margin-bottom:10px"></div>
+    <div id="new-err" style="color:var(--bad);font-size:13px;margin-bottom:10px"></div>
     <div style="display:flex;justify-content:flex-end;gap:8px">
       <button type="button" class="btn ghost" onclick="document.getElementById('new-modal').close()">Cancel</button>
       <button type="submit" class="btn primary" id="new-submit">Create app and repository</button>
@@ -220,7 +384,7 @@ function filterCards() {
   }
 }
 async function copyAgentPrompt() {
-  const prompt = 'Create or update an app on ' + BASE_DOMAIN + '. Check existing apps first. Work on a task branch inside /srv/agent-app-hub/projects/<slug>/source, read AGENTS.md, keep internal-apps/build and internal-apps/check executable, test locally, commit intended files, run agent-app-hub check <slug>, and with approval run agent-app-hub deploy <slug> and agent-app-hub status <slug>. Use agent-app-hub rollback <slug> if a release regresses.';
+  const prompt = 'Create or update an app on ' + BASE_DOMAIN + '. Check existing apps first. Work on a task branch inside /srv/agent-app-hub/projects/<slug>/source, read AGENTS.md, keep agent-app-hub/build and agent-app-hub/check executable, test locally, commit intended files, run agent-app-hub check <slug>, and with approval run agent-app-hub deploy <slug> and agent-app-hub status <slug>. Use agent-app-hub rollback <slug> if a release regresses.';
   try { await navigator.clipboard.writeText(prompt); alert('Agent brief copied to clipboard.'); }
   catch { window.prompt('Copy agent brief:', prompt); }
 }
@@ -262,6 +426,7 @@ async function showLogs(slug) {
   document.getElementById('logs-body').textContent = (data.logs || []).join('\\n') || '(no logs yet)';
 }
 </script>
+${THEME_TOGGLE_SCRIPT}
 ${opts.features.share ? sharing : ''}
 </body>
 </html>`;

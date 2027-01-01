@@ -48,15 +48,19 @@ app.get('/', (c) => {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${slug}</title>
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; background: #0b0f17; color: #e6edf7; max-width: 720px; margin: 40px auto; padding: 0 16px; }
+  :root { color-scheme: light dark; --canvas: #f9f9fc; --card: #ffffff; --line: #e3e5ef; --ink: #141626; --muted: #4a4d63; --btn: #141626; --btn-ink: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --canvas: #1a1d33; --card: #232744; --line: #32365a; --ink: #eef0fa; --muted: #b6bad6; --btn: #8e9bf0; --btn-ink: #0e0f1c; }
+  }
+  body { font-family: 'Inter Tight', system-ui, -apple-system, sans-serif; background: var(--canvas); color: var(--ink); max-width: 720px; margin: 40px auto; padding: 0 16px; }
   form { display: flex; gap: 8px; margin: 20px 0; }
-  input { flex: 1; background: #131a27; color: #fff; border: 1px solid #233047; border-radius: 8px; padding: 10px 12px; }
-  button { background: #0284c7; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
-  li { list-style: none; background: #131a27; border: 1px solid #233047; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  input { flex: 1; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  button { background: var(--btn); color: var(--btn-ink); border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
+  li { list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
 </style></head>
 <body>
   <h1>⚡ ${slug}</h1>
-  <p style="color:#94a3b8">Backed by its own isolated database. Toggle <strong>Herdr</strong> above to iterate live.</p>
+  <p style="color:var(--muted)">Backed by its own isolated database. Toggle <strong>Herdr</strong> above to iterate live.</p>
   <form onsubmit="add(event)"><input id="txt" placeholder="Add an entry..." required /><button>Add</button></form>
   <ul id="list" style="padding:0"></ul>
   <script>

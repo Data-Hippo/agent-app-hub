@@ -5,12 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Static Starter | Agent App Hub</title>
   <style>
-    body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: #0b0f17; color: #e6edf7; max-width: 720px; margin: 48px auto; padding: 0 20px; line-height: 1.6; }
-    code { background: #131a27; border: 1px solid #233047; padding: 2px 6px; border-radius: 6px; font-size: 0.92em; }
+    :root { color-scheme: light dark; --canvas: #f9f9fc; --card: #ffffff; --line: #e3e5ef; --ink: #141626; --muted: #4a4d63; --lead: #2437b2; }
+    @media (prefers-color-scheme: dark) {
+      :root { --canvas: #1a1d33; --card: #232744; --line: #32365a; --ink: #eef0fa; --muted: #b6bad6; --lead: #a9b3f5; }
+    }
+    body { font-family: 'Inter Tight', ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--canvas); color: var(--ink); max-width: 720px; margin: 48px auto; padding: 0 20px; line-height: 1.6; }
+    code { background: var(--card); border: 1px solid var(--line); color: var(--lead); padding: 2px 6px; border-radius: 6px; font-size: 0.9em; }
   </style>
 </head>
 <body>
-  <h1>🌐 Static Starter</h1>
-  <p>Edit <code>public/index.html</code> in your repository, then run <code>agent-app-hub check &lt;slug&gt;</code> and <code>agent-app-hub deploy &lt;slug&gt;</code>.</p>
+  <h1>Static Starter</h1>
+  <p style="color:var(--muted)">Edit <code>public/index.html</code> in your repository, then run <code>agent-app-hub check &lt;slug&gt;</code> and <code>agent-app-hub deploy &lt;slug&gt;</code>.</p>
 </body>
 </html>

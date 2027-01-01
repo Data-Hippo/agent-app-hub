@@ -1,5 +1,6 @@
 import { appStandaloneUrl, herdrEntryUrl, type HubFeatures } from './gallery';
 import { shareButton, sharing } from './share';
+import { THEME_HEAD, THEME_TOGGLE_BUTTON, THEME_TOGGLE_SCRIPT } from './theme';
 import type { AppManifest } from './registry';
 
 function esc(s: string): string {
@@ -31,29 +32,70 @@ export function renderAppShell(opts: {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(manifest.name)} | ${esc(opts.brandName)}</title>
+${THEME_HEAD}
 <style>
-  :root { --bar-h:38px; --bg:#0b0f17; --bar:#0f1520; --border:#233047; --text:#e6edf7; --muted:#94a3b8; }
-  * { box-sizing:border-box; }
-  html, body { margin:0; padding:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text); font-family:ui-sans-serif, system-ui, -apple-system, sans-serif; }
-  .bar { height:var(--bar-h); display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 12px; background:var(--bar); border-bottom:1px solid var(--border); font-size:13px; }
-  .left, .right { display:flex; align-items:center; gap:8px; min-width:0; }
-  .title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .badge { font-size:11px; color:#7dd3fc; background:#0b1220; border:1px solid #1e3a5f; padding:2px 6px; border-radius:6px; font-family:ui-monospace, monospace; }
-  .btn { text-decoration:none; color:var(--text); background:#1e293b; border:1px solid var(--border); border-radius:6px; padding:4px 9px; font-size:12px; cursor:pointer; }
-  .btn:hover { border-color:#475569; }
-  .btn.active { background:#0284c7; border-color:#0284c7; }
-  .workspace { display:flex; height:calc(100vh - var(--bar-h)); width:100vw; }
-  .pane { height:100%; position:relative; }
-  #app-pane { flex:1; min-width:240px; }
-  #divider { width:5px; cursor:col-resize; background:var(--border); display:none; }
-  #divider:hover { background:#38bdf8; }
-  #herdr-pane { width:44vw; min-width:320px; max-width:75vw; display:none; background:#05080f; }
-  .workspace.herdr-open #divider, .workspace.herdr-open #herdr-pane { display:block; }
-  iframe { width:100%; height:100%; border:0; display:block; }
-  .overlay-block { position:fixed; inset:0; z-index:99; display:none; cursor:col-resize; }
-  dialog { background:#131a27; color:var(--text); border:1px solid var(--border); border-radius:10px; padding:16px; width:min(760px, 92vw); }
-  pre { background:#05080f; border:1px solid var(--border); border-radius:8px; padding:10px; max-height:60vh; overflow:auto; font-size:12px; white-space:pre-wrap; }
-  @media(max-width:840px){.bar .badge,.right>span,.right>a,.right>button[onclick="openLogs()"]{display:none}.bar{padding:0 5px;gap:4px}.left{flex:1}.right{flex-shrink:0;gap:4px}.btn{white-space:nowrap;padding:4px 6px}}
+  :root { --bar-h: 42px; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  .bar {
+    height: var(--bar-h);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 12px;
+    background: var(--surface-bar);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .left, .right { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .title { font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--lead);
+    background: var(--surface-soft);
+    border: 1px solid var(--edge);
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+  }
+  .bar .btn { padding: 4px 9px; font-size: 12px; }
+  .bar .theme-toggle { width: 28px; height: 28px; padding: 0; }
+  .workspace { display: flex; height: calc(100vh - var(--bar-h)); width: 100vw; }
+  .pane { height: 100%; position: relative; }
+  #app-pane { flex: 1; min-width: 240px; }
+  #divider { width: 5px; cursor: col-resize; background: var(--line); display: none; transition: background 140ms var(--ease); }
+  #divider:hover { background: var(--lead); }
+  #herdr-pane { width: 44vw; min-width: 320px; max-width: 75vw; display: none; background: #131529; }
+  .workspace.herdr-open #divider, .workspace.herdr-open #herdr-pane { display: block; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .overlay-block { position: fixed; inset: 0; z-index: 99; display: none; cursor: col-resize; }
+  dialog {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-float);
+    padding: 18px;
+    width: min(760px, 92vw);
+  }
+  dialog::backdrop { background: rgba(20, 22, 38, .48); backdrop-filter: blur(4px); }
+  pre {
+    background: var(--surface-code);
+    color: var(--body);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    padding: 12px;
+    max-height: 60vh;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+  }
+  @media(max-width:840px){.bar .badge,.right>span,.right>a,.right>button[onclick="openLogs()"]{display:none}.bar{padding:0 6px;gap:4px}.left{flex:1}.right{flex-shrink:0;gap:4px}.bar .btn{white-space:nowrap;padding:4px 6px}}
   @media(max-width:480px){.right>button[onclick="reloadApp()"]{display:none}}
   @media(max-width:720px){.workspace.herdr-open #app-pane,.workspace.herdr-open #divider{display:none}.workspace.herdr-open #herdr-pane{min-width:0;width:100%!important;max-width:none;flex:1}}
 </style>
@@ -61,18 +103,19 @@ export function renderAppShell(opts: {
 <body>
 <div class="bar">
   <div class="left">
-    <a class="btn" href="/">← Apps</a>
+    <a class="btn ghost" href="/">← Apps</a>
     <span class="title">${esc(manifest.icon)} ${esc(manifest.name)}</span>
     ${opts.features.dbBackend === 'turso' && manifest.turso_db ? `<span class="badge">${esc(manifest.turso_db)}</span>` : ''}
     ${manifest.mysql_db ? `<span class="badge">mysql:${esc(manifest.mysql_db)}</span>` : ''}
   </div>
   <div class="right">
     ${opts.features.share ? shareButton(manifest.slug) : ''}
-    <button class="btn" onclick="reloadApp()" title="Reload app iframe">↻ Reload</button>
-    <button class="btn" onclick="openLogs()">Logs</button>
-    <a class="btn" href="${esc(appUrl)}" target="_blank" rel="noopener">Standalone ↗</a>
+    <button class="btn ghost" onclick="reloadApp()" title="Reload app iframe">↻ Reload</button>
+    <button class="btn ghost" onclick="openLogs()">Logs</button>
+    <a class="btn ghost" href="${esc(appUrl)}" target="_blank" rel="noopener">Standalone ↗</a>
     ${opts.features.herdr ? `<button class="btn" id="herdr-btn" onclick="toggleHerdr()" title="Toggle Shared Herdr (Cmd/Ctrl+\\)">Herdr</button>` : ''}
-    <span style="color:var(--muted);font-size:12px">${esc(opts.userName)}</span>
+    ${THEME_TOGGLE_BUTTON}
+    <span style="color:var(--faint);font-size:12px;font-weight:500">${esc(opts.userName)}</span>
   </div>
 </div>
 
@@ -90,7 +133,7 @@ export function renderAppShell(opts: {
 <dialog id="logs-modal">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
     <strong>Logs: ${esc(manifest.slug)}</strong>
-    <button class="btn" onclick="document.getElementById('logs-modal').close()">Close</button>
+    <button class="btn ghost" onclick="document.getElementById('logs-modal').close()">Close</button>
   </div>
   <pre id="logs-pre"></pre>
 </dialog>
@@ -152,6 +195,7 @@ if (HERDR_ENABLED && herdrPane && divider) {
   window.addEventListener('mouseup', () => { dragging = false; overlay.style.display = 'none'; });
 }
 </script>
+${THEME_TOGGLE_SCRIPT}
 ${opts.features.share ? sharing : ''}
 </body>
 </html>`;

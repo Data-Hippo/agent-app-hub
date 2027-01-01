@@ -1,16 +1,17 @@
 // Slugs are validated by the registry before rendering.
 export function shareButton(slug: string) {
   return `<button class="btn share" data-share="${slug}" title="Copy a public, read-only link valid for 72 hours" aria-label="Share ${slug} · Copy public link for 72 hours">
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M5 12H3v9h18v-9h-2"/></svg> Share · 72h</button>`;
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M5 12H3v9h18v-9h-2"/></svg> Share · 72h</button>`;
 }
 
 export const sharing = `
 <style>
-.share{display:inline-flex;align-items:center;gap:5px;color:#a5dcff;border-color:#315672;white-space:nowrap}
-.share:disabled{opacity:.7;cursor:progress}
-#share-note{position:fixed;z-index:120;bottom:14px;left:50%;transform:translateX(-50%);width:min(470px,92vw);padding:14px 16px;background:#142335;color:#eff6ff;border:1px solid #395377;box-shadow:0 6px 28px #0006;border-radius:10px;line-height:1.45;font-size:14px}
-#share-note input{width:100%;margin:8px 0}
-#share-note .btn{margin:8px 8px 0 0}
+.share{color:var(--lead);border-color:var(--edge);background:var(--surface-soft)}
+.share:hover{background:var(--surface-hover);border-color:var(--lead);color:var(--lead-hover)}
+.share:disabled{opacity:.65;cursor:progress}
+#share-note{position:fixed;z-index:120;bottom:18px;left:50%;transform:translateX(-50%);width:min(480px,92vw);padding:15px 18px;background:var(--surface);color:var(--ink);border:1px solid var(--edge);box-shadow:var(--shadow-float);border-radius:var(--radius-card);line-height:1.45;font-size:13.5px}
+#share-note input{width:100%;margin:10px 0 4px;background:var(--surface-soft);color:var(--ink);border:1px solid var(--line-strong);border-radius:var(--radius-control);padding:8px 10px;font-family:var(--font-mono);font-size:12px}
+#share-note .btn{margin:10px 8px 0 0}
 </style>
 <div id="share-note" hidden role="status" aria-live="polite"></div>
 <script>

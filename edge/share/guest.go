@@ -18,8 +18,8 @@ const landing = "/_preview/open"
 const exchange = "/_preview/session"
 const cookieName = "__Host-preview"
 const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Private preview</title><style>body{background:#101020;color:#faf3dd;max-width:32rem;margin:18vh auto;padding:24px;font:18px system-ui}button{font:inherit;padding:.65em 1em;background:#aec8ff;color:#101020;border:0;border-radius:6px;cursor:pointer}</style>
-<h1>Private preview</h1><p>This read-only preview link expires automatically.</p><button>Open preview</button>
+<title>Private preview</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#1a1d33;color:#eef0fa;font:15px/1.55 ui-sans-serif,system-ui,-apple-system,sans-serif;background-image:linear-gradient(rgba(241,242,246,.014) 1px,transparent 1px),linear-gradient(90deg,rgba(241,242,246,.014) 1px,transparent 1px);background-size:64px 48px}main{width:min(420px,100%);background:#232744;border:1px solid #32365a;border-radius:14px;padding:28px;box-shadow:0 16px 40px rgba(4,5,16,.45)}h1{margin:0 0 8px;font-size:20px;letter-spacing:-.015em}p{margin:0 0 20px;color:#b6bad6}button{font:600 14px/1 ui-sans-serif,system-ui,sans-serif;padding:11px 16px;background:#8e9bf0;color:#0e0f1c;border:0;border-radius:8px;cursor:pointer}button:hover{background:#a9b3f5}button:disabled{opacity:.65;cursor:default}</style>
+<main><h1>Private preview</h1><p>This read-only preview link expires automatically.</p><button>Open preview</button></main>
 <script>
 const key=location.hash.slice(1)
 history.replaceState(null,'',location.pathname)
